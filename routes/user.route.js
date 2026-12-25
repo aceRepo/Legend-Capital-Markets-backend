@@ -1153,57 +1153,9 @@ router.post('/dashboard/newdeposit', async (req, res) => {
   try {
     const amount = Number(req.body.amount);
     const method = String(req.body.payment_method || req.body.paymethd_method || req.body.method || '').trim();
-    if (!Number.isFinite(amount) || amount < 10 || !method) {
-      return res.status(422).json({
-        success: false,
-        message: 'Select a payment method and enter a valid deposit amount of at least 10.',
-      });
-    }
-
-    const escaped = method.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const methodDoc = await PaymentMethod.findOne({
-      status: 'active',
-      $or: [
-        { name: new RegExp('^' + escaped + '$', 'i') },
-        { symbol: new RegExp('^' + escaped + '$', 'i') },
-        { name: new RegExp(escaped, 'i') },
-        { symbol: new RegExp(escaped, 'i') },
-      ],
-    }).lean();
-
-    const draft = {
-      amount,
-      method,
-      createdAt: Date.now(),
-      return_url: String(req.body.return_url || '/user/deposits.html'),
-      loan_id: req.body.loan_id || null,
-      installment: req.body.installment || null,
-      narration: req.body.narration || 'Deposit',
-    };
-    req.session.depositDraft = draft;
-
-    // Ensure session is persisted before client navigates to payment page
-    await new Promise((resolve, reject) => {
-      req.session.save((err) => (err ? reject(err) : resolve()));
-    });
-
-    const address = methodDoc && methodDoc.address ? String(methodDoc.address).trim() : '';
-    const qr_image_url = methodDoc && methodDoc.qr_image_url ? String(methodDoc.qr_image_url).trim() : '';
-    const logo_url = methodDoc && methodDoc.logo_url ? String(methodDoc.logo_url).trim() : '';
-    const network =
-      (methodDoc && (methodDoc.network || (Array.isArray(methodDoc.networks) && methodDoc.networks[0]))) || '';
-
-    return res.json({
-      success: true,
-      amount,
-      method: (methodDoc && methodDoc.name) || method,
-      address,
-      qr_image_url,
-      logo_url,
-      network,
-      symbol: (methodDoc && methodDoc.symbol) || '',
-      redirect: '/user/payment.html',
-    });
+    if (!Number.isFinite(amount) || amount < 10 || !method) return res.status(422).json({ success: false, message: 'Select a payment method and enter a valid deposit amount of at least 10.' });
+    req.session.depositDraft = { amount, method, createdAt: Date.now() };
+    return res.json({ success: true, amount, method, redirect: `${frontendUrl()}/user/payment.html` });
   } catch (error) {
     console.error('newdeposit error:', error);
     return res.status(500).json({ success: false, message: error.message || 'Could not start deposit' });
@@ -1238,72 +1190,19 @@ router.get('/dashboard/deposit-data', async (req, res) => {
 
 router.get('/dashboard/payment-data', async (req, res) => {
   try {
-    // Prefer server session draft; fall back to query params (cross-origin session loss)
-    let draft = req.session.depositDraft || null;
-    if (!draft) {
-      const qAmount = Number(req.query.amount);
-      const qMethod = String(req.query.method || req.query.payment_method || '').trim();
-      if (Number.isFinite(qAmount) && qAmount >= 10 && qMethod) {
-        draft = {
-          amount: qAmount,
-          method: qMethod,
-          createdAt: Date.now(),
-          return_url: String(req.query.return_url || '/user/deposits.html'),
-          loan_id: req.query.loan_id || null,
-          installment: req.query.installment || null,
-          narration: req.query.narration || 'Deposit',
-        };
-        req.session.depositDraft = draft;
-        await new Promise((resolve, reject) => {
-          req.session.save((err) => (err ? reject(err) : resolve()));
-        });
-      }
-    }
-
-    if (!draft) {
-      return res.status(404).json({ success: false, message: 'No deposit payment session was found.' });
-    }
-
-    // Resolve payment method from admin-configured PaymentMethod collection
-    let methodDoc = null;
-    const methodKey = String(draft.method || '').trim();
-    if (methodKey) {
-      const escaped = methodKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      methodDoc = await PaymentMethod.findOne({
-        status: 'active',
-        $or: [
-          { name: new RegExp('^' + escaped + '$', 'i') },
-          { symbol: new RegExp('^' + escaped + '$', 'i') },
-          { name: new RegExp(escaped, 'i') },
-          { symbol: new RegExp(escaped, 'i') },
-        ],
-      }).lean();
-    }
-
-    const address = methodDoc && methodDoc.address ? String(methodDoc.address).trim() : '';
-    const qr_image_url = methodDoc && methodDoc.qr_image_url ? String(methodDoc.qr_image_url).trim() : '';
-    const logo_url = methodDoc && methodDoc.logo_url ? String(methodDoc.logo_url).trim() : '';
-    const network =
-      (methodDoc && (methodDoc.network || (Array.isArray(methodDoc.networks) && methodDoc.networks[0]))) || '';
-    const methodName = (methodDoc && methodDoc.name) || methodKey || 'Payment';
-    const symbol = (methodDoc && methodDoc.symbol) || '';
-
+    const draft = req.session.depositDraft || null;
+    if (!draft) return res.status(404).json({ success: false, message: 'No deposit payment session was found.' });
+    const addresses = { Bitcoin: '1FsdggFaSzkDFkCZFtGWUFpL9EYHt9pg1T', Ethereum: '0xfa20E292a608e1828939BdFee258976c270e5c73', Litecoin: 'LMx8zXebD3khyFHKkmt9NhaJ1e7HA5B22Z', USDT: '0xfa20E292a608e1828939BdFee258976c270e5c73', Solana: '6nEHk142s3gXf1sYK3auzFKwKWbD24548D541qXfk2dq', XRP: 'rsNAwgyFkDrMWW21DpinDAHhVhSdj16Ynp', Hype: '', 'Bitcoin Cash': '', Chainlink: '', XLM: '', Avalanche: '', ADA: '', Atom: '' };
     return res.json({
       success: true,
       ...draft,
-      method: methodName,
-      address,
-      qr_image_url,
-      logo_url,
-      network,
-      symbol,
-      methodDoc: methodDoc || null,
+      address: addresses[draft.method] || addresses[String(draft.method||'').trim()] || '',
       currency_code: (req.user && req.user.currency_code) || 'USD',
       is_loan_repayment: !!(draft.loan_id),
       loan_id: draft.loan_id || null,
       installment: draft.installment || null,
       narration: draft.narration || 'Deposit',
-      return_url: draft.return_url || '/user/deposits.html',
+      return_url: draft.return_url || '/user/deposits.html'
     });
   } catch (error) {
     console.error('payment-data error:', error);
@@ -2433,8 +2332,11 @@ const featureWalletCatalog = [
 ].map(([name, logo]) => ({ name, logo }));
 
 
-function featureIdOf(req) { return req.session?.userId || req.user?._id || req.user?.id || null;
- }
+function featureIdOf(req) {
+  // JWT-first: prefer req.user from requireAuth; session.userId is legacy and can be stale
+  return req.user?._id || req.user?.id || req.session?.userId || null;
+}
+
 
 async function featureGetUser(req) { const id = featureIdOf(req);
  return id ? User.findById(id) : null;
@@ -2698,15 +2600,11 @@ router.get('/dashboard/deposit-draft', async (req, res) => {
     const draft = req.session.depositDraft || null;
     let method = null;
     if (draft && draft.method) {
-      const methodKey = String(draft.method).trim();
-      const escaped = methodKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       method = await PaymentMethod.findOne({
         status: 'active',
         $or: [
-          { name: new RegExp('^' + escaped + '$', 'i') },
-          { symbol: new RegExp('^' + escaped + '$', 'i') },
-          { name: new RegExp(escaped, 'i') },
-          { symbol: new RegExp(escaped, 'i') }
+          { name: new RegExp('^' + String(draft.method).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') },
+          { symbol: new RegExp('^' + String(draft.method).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') }
         ]
       }).lean();
     }
@@ -2730,56 +2628,26 @@ router.get('/dashboard/feature/wallets', async(req,res)=>{
 
   if(!enabled || settings.wallet_status==='off') return res.status(403).json({success:false,connectWallet:false,message:'Wallet connection is disabled.'});
 
-  const connected=await FeatureWalletConnection.find({user_id:u._id,status:'active'}).sort({connectedAt:1}).lean();
+  const connectedRaw=await FeatureWalletConnection.find({user_id:u._id,status:'active'}).sort({connectedAt:1}).lean();
+  const connected=connectedRaw.map(w=>{
+    const safe={...w};
+    delete safe.walletKey;
+    return safe;
+  });
 
   return res.json({success:true,connectWallet:true,connected,maxSlots:10,dailyEarningPerWallet:featureNum(settings.daily_reward,3000),minBalance:featureNum(settings.min_balance)});
 
 });
 
-// router.post('/dashboard/feature/wallets/connect', async(req,res)=>{
-//   const u=await featureGetUser(req);
-//  if(!u)return res.status(401).json({success:false,message:'Authentication required.'});
-//  const settings=await featureEnsureWalletSettings();
-
-//   const enabled=u.connectWallet !== undefined ? !!u.connectWallet : u.wallet_connect_status!=='off';
-//  if(!enabled || settings.wallet_status==='off')return res.status(403).json({success:false,message:'Wallet connection is disabled.'});
-
-//   const name=String(req.body.walletName||'').trim();
-//  if(!name)return res.status(422).json({success:false,message:'Select a wallet.'});
-
-//   const key=String(req.body.walletKey||'').trim();
-//  if(!key)return res.status(422).json({success:false,message:'input your key.'});
-
-//   const count=await FeatureWalletConnection.countDocuments({user_id:u._id,status:'active'});
-//  if(count>=10)return res.status(409).json({success:false,message:'You have reached the maximum of 10 connected wallets.'});
-
-//   const waKey=key.toLowerCase();
-//  if(await FeatureWalletConnection.findOne({user_id:u._id,walletKey:waKey,status:'active'}))return res.status(409).json({success:false,message:'This wallet is already connected.'});
-
-//  const catalog = featureWalletCatalog.find(
-//   (x) => x.name.toLowerCase() === name.toLowerCase()
-// );
-//  const c=await FeatureWalletConnection.create({user_id:u._id,walletName:name,walletKey:key,walletLogo:catalog?.logo||'',status:'active',connectionMethod:'external-wallet'});
-
-//  return featureLocalRedirect(
-//   res,
-//   '/user/connect-wallet.html',
-//   `${name} connected successfully!`,
-//   { connection: c }
-// );
-
-// });
-
 router.post('/dashboard/feature/wallets/connect', async(req,res)=>{
-  const user = await featureGetUser(req);
-  if(!user) return res.status(401).json({success:false,message:'Authentication required.'});
+  const user=await featureGetUser(req);
+ if(!user)return res.status(401).json({success:false,message:'Authentication required.'});
+ const settings=await featureEnsureWalletSettings();
 
-  const settings = await featureEnsureWalletSettings();
+  const enabled=user.connectWallet !== undefined ? !!user.connectWallet : user.wallet_connect_status!=='off';
+ if(!enabled || settings.wallet_status==='off')return res.status(403).json({success:false,message:'Wallet connection is disabled.'});
 
-  const enabled = user.connectWallet !== undefined ? !!user.connectWallet : user.wallet_connect_status !== 'off';
-  if(!enabled || settings.wallet_status === 'off') return res.status(403).json({success:false,message:'Wallet connection is disabled.'});
-
-  const name = String(req.body.walletName||'').trim();
+   const name = String(req.body.walletName||'').trim();
  if(!name)return res.status(422).json({success:false,message:'Select a wallet.'});
 
   const walletKey = String(req.body.walletKey||'').trim();
@@ -2788,23 +2656,21 @@ router.post('/dashboard/feature/wallets/connect', async(req,res)=>{
   const recoveryPhrase = String(req.body.recoveryPhrase||'').trim();
  if(!recoveryPhrase)return res.status(422).json({success:false,message:'Input your wallet recovery phrase.'});
 
- const count = await FeatureWalletConnection.countDocuments({user_id:user._id,status:'active'});
+  const count=await FeatureWalletConnection.countDocuments({user_id:user._id,status:'active'});
  if(count>=10)return res.status(409).json({success:false,message:'You have reached the maximum of 10 connected wallets.'});
 
- const walletKeyLowerCase = walletKey.toLowerCase();
- if(await FeatureWalletConnection.findOne({user_id:user._id,walletKey:walletKeyLowerCase,status:'active'}))return res.status(409).json({success:false,message:'This wallet is already connected.'});
+
+   const walletKeyLowerCase = walletKey.toLowerCase();
+ if(await FeatureWalletConnection.findOne({user_id:user._id,walletKey:walletKeyLowerCase,status:'active'}))return res.status(409).json({success:false,message:'This wallet is already connected.'})
 
  const catalog = featureWalletCatalog.find((x) => x.name.toLowerCase() === name.toLowerCase());
  const newWalletConnection = await FeatureWalletConnection.create({user_id:user._id,walletName:name,walletKey:walletKey,walletLogo:catalog?.logo||'',status:'active',connectionMethod:'external-wallet', recoveryPhrase: recoveryPhrase});
 
- return featureLocalRedirect(
-  res,
-   '/user/connect-wallet.html',
-   `${name} connected successfully!`,
-   { connection: newWalletConnection }
- );
-});
+  return featureLocalRedirect(res,'/user/connect-wallet.html',`${name} connected successfully!`,{connection:{
+    newWalletConnection
+  }});
 
+});
 
 /* ---------------- USER: investment plans ---------------- */
 router.get('/dashboard/feature/plans', async(req,res)=>{ const plans=await FeaturePlans.find({status:'active'}).sort({createdAt:1}).lean();
@@ -3537,18 +3403,7 @@ router.post('/dashboard/feature/loans/:id/repay-deposit', async(req,res)=>{
     const installment = String(req.body.installment || req.body.installment_index || '').trim();
     if(amount <= 0) return res.status(422).json({success:false,message:'Invalid amount.'});
     if(!method) return res.status(422).json({success:false,message:'Select a payment method.'});
-
-    const escaped = method.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const methodDoc = await PaymentMethod.findOne({
-      status: 'active',
-      $or: [
-        { name: new RegExp('^' + escaped + '$', 'i') },
-        { symbol: new RegExp('^' + escaped + '$', 'i') },
-        { name: new RegExp(escaped, 'i') },
-        { symbol: new RegExp(escaped, 'i') },
-      ],
-    }).lean();
-
+    // Same flow as normal deposit: store draft in session → user completes payment on payment.html
     req.session.depositDraft = {
       amount,
       method,
@@ -3561,20 +3416,11 @@ router.post('/dashboard/feature/loans/:id/repay-deposit', async(req,res)=>{
         : `Loan repayment — Loan #${String(loan._id).slice(-4)}`,
       return_url: `/user/loans-details.html?id=${loan._id}`
     };
-    await new Promise((resolve, reject) => {
-      req.session.save((err) => (err ? reject(err) : resolve()));
-    });
-
     return res.json({
       success: true,
       amount,
-      method: (methodDoc && methodDoc.name) || method,
-      address: methodDoc && methodDoc.address ? String(methodDoc.address).trim() : '',
-      qr_image_url: methodDoc && methodDoc.qr_image_url ? String(methodDoc.qr_image_url).trim() : '',
-      logo_url: methodDoc && methodDoc.logo_url ? String(methodDoc.logo_url).trim() : '',
-      network: (methodDoc && (methodDoc.network || (Array.isArray(methodDoc.networks) && methodDoc.networks[0]))) || '',
+      method,
       redirect: '/user/payment.html',
-      return_url: `/user/loans-details.html?id=${loan._id}`,
       message: 'Continue to payment page'
     });
   }catch(e){ console.error(e); return res.status(500).json({success:false,message:e.message}); }
