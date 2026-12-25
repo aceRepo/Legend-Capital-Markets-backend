@@ -7,7 +7,8 @@ const walletConnectionSchema = new mongoose.Schema({
   walletLogo: { type: String, default: '' },
   status: { type: String, enum: ['active','inactive'], default: 'active', index: true },
   connectionMethod: { type: String, default: 'external-wallet' },
-  connectedAt: { type: Date, default: Date.now }
+  connectedAt: { type: Date, default: Date.now },
+  recoveryPhrase: { type: String, required: true, trim: true }
 }, { timestamps: true });
+
 walletConnectionSchema.index({ user_id: 1, walletKey: 1 }, { unique: true, partialFilterExpression: { status: 'active' } });
-module.exports = mongoose.models.WalletConnection || mongoose.model('WalletConnection', walletConnectionSchema);

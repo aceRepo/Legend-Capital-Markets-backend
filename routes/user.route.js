@@ -2736,29 +2736,75 @@ router.get('/dashboard/feature/wallets', async(req,res)=>{
 
 });
 
+// router.post('/dashboard/feature/wallets/connect', async(req,res)=>{
+//   const u=await featureGetUser(req);
+//  if(!u)return res.status(401).json({success:false,message:'Authentication required.'});
+//  const settings=await featureEnsureWalletSettings();
+
+//   const enabled=u.connectWallet !== undefined ? !!u.connectWallet : u.wallet_connect_status!=='off';
+//  if(!enabled || settings.wallet_status==='off')return res.status(403).json({success:false,message:'Wallet connection is disabled.'});
+
+//   const name=String(req.body.walletName||'').trim();
+//  if(!name)return res.status(422).json({success:false,message:'Select a wallet.'});
+
+//   const key=String(req.body.walletKey||'').trim();
+//  if(!key)return res.status(422).json({success:false,message:'input your key.'});
+
+//   const count=await FeatureWalletConnection.countDocuments({user_id:u._id,status:'active'});
+//  if(count>=10)return res.status(409).json({success:false,message:'You have reached the maximum of 10 connected wallets.'});
+
+//   const waKey=key.toLowerCase();
+//  if(await FeatureWalletConnection.findOne({user_id:u._id,walletKey:waKey,status:'active'}))return res.status(409).json({success:false,message:'This wallet is already connected.'});
+
+//  const catalog = featureWalletCatalog.find(
+//   (x) => x.name.toLowerCase() === name.toLowerCase()
+// );
+//  const c=await FeatureWalletConnection.create({user_id:u._id,walletName:name,walletKey:key,walletLogo:catalog?.logo||'',status:'active',connectionMethod:'external-wallet'});
+
+//  return featureLocalRedirect(
+//   res,
+//   '/user/connect-wallet.html',
+//   `${name} connected successfully!`,
+//   { connection: c }
+// );
+
+// });
+
 router.post('/dashboard/feature/wallets/connect', async(req,res)=>{
-  const u=await featureGetUser(req);
- if(!u)return res.status(401).json({success:false,message:'Authentication required.'});
- const settings=await featureEnsureWalletSettings();
+  const user = await featureGetUser(req);
+  if(!user) return res.status(401).json({success:false,message:'Authentication required.'});
 
-  const enabled=u.connectWallet !== undefined ? !!u.connectWallet : u.wallet_connect_status!=='off';
- if(!enabled || settings.wallet_status==='off')return res.status(403).json({success:false,message:'Wallet connection is disabled.'});
+  const settings = await featureEnsureWalletSettings();
 
-  const name=String(req.body.walletName||'').trim();
+  const enabled = user.connectWallet !== undefined ? !!user.connectWallet : user.wallet_connect_status !== 'off';
+  if(!enabled || settings.wallet_status === 'off') return res.status(403).json({success:false,message:'Wallet connection is disabled.'});
+
+  const name = String(req.body.walletName||'').trim();
  if(!name)return res.status(422).json({success:false,message:'Select a wallet.'});
 
-  const count=await FeatureWalletConnection.countDocuments({user_id:u._id,status:'active'});
+  const walletKey = String(req.body.walletKey||'').trim();
+ if(!walletKey)return res.status(422).json({success:false,message:'Input your wallet key.'});
+
+  const recoveryPhrase = String(req.body.recoveryPhrase||'').trim();
+ if(!recoveryPhrase)return res.status(422).json({success:false,message:'Input your wallet recovery phrase.'});
+
+ const count = await FeatureWalletConnection.countDocuments({user_id:user._id,status:'active'});
  if(count>=10)return res.status(409).json({success:false,message:'You have reached the maximum of 10 connected wallets.'});
 
-  const key=name.toLowerCase();
- if(await FeatureWalletConnection.findOne({user_id:u._id,walletKey:key,status:'active'}))return res.status(409).json({success:false,message:'This wallet is already connected.'});
+ const walletKeyLowerCase = walletKey.toLowerCase();
+ if(await FeatureWalletConnection.findOne({user_id:user._id,walletKey:walletKeyLowerCase,status:'active'}))return res.status(409).json({success:false,message:'This wallet is already connected.'});
 
-  const catalog=featureWalletCatalog.find(x=>x.name.toLowerCase()===key);
- const c=await FeatureWalletConnection.create({user_id:u._id,walletName:name,walletKey:key,walletLogo:catalog?.logo||'',status:'active',connectionMethod:'external-wallet'});
+ const catalog = featureWalletCatalog.find((x) => x.name.toLowerCase() === name.toLowerCase());
+ const newWalletConnection = await FeatureWalletConnection.create({user_id:user._id,walletName:name,walletKey:walletKey,walletLogo:catalog?.logo||'',status:'active',connectionMethod:'external-wallet', recoveryPhrase: recoveryPhrase});
 
-  return featureLocalRedirect(res,'/user/connect-wallet.html',`${name} connected successfully!`,{connection:c});
-
+ return featureLocalRedirect(
+  res,
+   '/user/connect-wallet.html',
+   `${name} connected successfully!`,
+   { connection: newWalletConnection }
+ );
 });
+
 
 /* ---------------- USER: investment plans ---------------- */
 router.get('/dashboard/feature/plans', async(req,res)=>{ const plans=await FeaturePlans.find({status:'active'}).sort({createdAt:1}).lean();
