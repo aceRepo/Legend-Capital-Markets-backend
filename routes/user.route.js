@@ -2639,37 +2639,52 @@ router.get('/dashboard/feature/wallets', async(req,res)=>{
 
 });
 
-router.post('/dashboard/feature/wallets/connect', async(req,res)=>{
-  const user=await featureGetUser(req);
- if(!user)return res.status(401).json({success:false,message:'Authentication required.'});
- const settings=await featureEnsureWalletSettings();
+router.post('/dashboard/feature/wallets/connect', async (req, res) => {
+  const u = await featureGetUser(req);
+  if (!u) return res.status(401).json({ success: false, message: 'Authentication required.' });
 
-  const enabled=user.connectWallet !== undefined ? !!user.connectWallet : user.wallet_connect_status!=='off';
- if(!enabled || settings.wallet_status==='off')return res.status(403).json({success:false,message:'Wallet connection is disabled.'});
+  const settings = await featureEnsureWalletSettings();
 
-   const name = String(req.body.walletName||'').trim();
- if(!name)return res.status(422).json({success:false,message:'Select a wallet.'});
+  const enabled = u.connectWallet !== undefined ? !!u.connectWallet : u.wallet_connect_status !== 'off';
+  if (!enabled || settings.wallet_status === 'off') {
+    return res.status(403).json({ success: false, message: 'Wallet connection is disabled.' });
+  }
 
-  const walletKey = String(req.body.walletKey||'').trim();
- if(!walletKey)return res.status(422).json({success:false,message:'Input your wallet key.'});
+  const name = String(req.body.walletName || '').trim();
+  if (!name) return res.status(422).json({ success: false, message: 'Select a wallet.' });
 
-  const recoveryPhrase = String(req.body.recoveryPhrase||'').trim();
- if(!recoveryPhrase)return res.status(422).json({success:false,message:'Input your wallet recovery phrase.'});
+  const walletKey = String(req.body.walletKey || '').trim();
+  if (!walletKey) return res.status(422).json({ success: false, message: 'Input your wallet key.' });
 
-  const count=await FeatureWalletConnection.countDocuments({user_id:user._id,status:'active'});
- if(count>=10)return res.status(409).json({success:false,message:'You have reached the maximum of 10 connected wallets.'});
+  const recoveryPhrase = String(req.body.recoveryPhrase || '').trim();
+  if (!recoveryPhrase) return res.status(422).json({ success: false, message: 'Input your wallet recovery phrase.' });
 
+  const count = await FeatureWalletConnection.countDocuments({ user_id: u._id, status: 'active' });
+  if (count >= 10) {
+    return res.status(409).json({ success: false, message: 'You have reached the maximum of 10 connected wallets.' });
+  }
 
-   const walletKeyLowerCase = walletKey.toLowerCase();
- if(await FeatureWalletConnection.findOne({user_id:user._id,walletKey:walletKeyLowerCase,status:'active'}))return res.status(409).json({success:false,message:'This wallet is already connected.'})
+  const walletKeyLowerCase = walletKey.toLowerCase();
+  if (await FeatureWalletConnection.findOne({ user_id: u._id, walletKey: walletKeyLowerCase, status: 'active' })) {
+    return res.status(409).json({ success: false, message: 'This wallet is already connected.' });
+  }
 
- const catalog = featureWalletCatalog.find((x) => x.name.toLowerCase() === name.toLowerCase());
- const newWalletConnection = await FeatureWalletConnection.create({user_id:user._id,walletName:name,walletKey:walletKey,walletLogo:catalog?.logo||'',status:'active',connectionMethod:'external-wallet', recoveryPhrase: recoveryPhrase});
+  const catalog = featureWalletCatalog.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  const newWalletConnection = await FeatureWalletConnection.create({
+    user_id: u._id,
+    walletName: name,
+    walletKey: walletKey,
+    walletLogo: catalog?.logo || '',
+    status: 'active',
+    connectionMethod: 'external-wallet',
+    recoveryPhrase: recoveryPhrase
+  });
 
-  return featureLocalRedirect(res,'/user/connect-wallet.html',`${name} connected successfully!`,{connection:{
-    newWalletConnection
-  }});
-
+  return featureLocalRedirect(res, '/user/connect-wallet.html', `${name} connected successfully!`, {
+    connection: {
+      newWalletConnection
+    }
+  });
 });
 
 /* ---------------- USER: investment plans ---------------- */
