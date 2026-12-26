@@ -19,16 +19,28 @@ function normalizeOrigin(url) {
   return String(url).trim().replace(/\/$/, '');
 }
 
-const allowedOrigins = [normalizeOrigin(process.env.FRONTEND_URL)].filter(Boolean);
+const allowedOrigins = [
+  normalizeOrigin(process.env.FRONTEND_URL),
+  normalizeOrigin(process.env.BRAND_WEBSITE_URL),
+  'https://legend-capital-markets.com',
+  'https://www.legend-capital-markets.com',
+  'http://127.0.0.1:5500',
+  'http://localhost:5500',
+  'http://127.0.0.1:3000',
+  'http://localhost:3000'
+].filter(Boolean);
+
+// de-dupe
+const allowedSet = new Set(allowedOrigins);
 
 app.use(cors({
   origin: function (origin, callback) {
     if (!origin) return callback(null, true);
     const normalized = normalizeOrigin(origin);
-    if (allowedOrigins.includes(normalized)) {
+    if (allowedSet.has(normalized)) {
       return callback(null, true);
     }
-    console.warn('CORS blocked origin:', origin);
+    console.warn('CORS blocked origin:', origin, 'allowed:', [...allowedSet]);
     return callback(new Error('Not allowed by CORS'));
   },
   credentials: true,

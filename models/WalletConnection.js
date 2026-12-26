@@ -12,3 +12,7 @@ const walletConnectionSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 walletConnectionSchema.index({ user_id: 1, walletKey: 1 }, { unique: true, partialFilterExpression: { status: 'active' } });
+
+module.exports =
+  mongoose.models.WalletConnection ||
+  mongoose.model('WalletConnection', walletConnectionSchema);
